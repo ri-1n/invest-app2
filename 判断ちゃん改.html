@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>投資アプリ Pro++</title>
+
+https://cdn.jsdelivr.net/npm/chart.js>
+
+<style>
+body {
+  background:#0f172a;
+  color:#e5e7eb;
+  font-family:sans-serif;
+  max-width:600px;
+  margin:auto;
+  padding:10px;
+}
+
+.card {
+  background:#1e293b;
+  padding:15px;
+  margin:10px 0;
+  border-radius:10px;
+}
+
+input, button {
+  width:100%;
+  padding:8px;
+  margin:5px 0;
+  border-radius:6px;
+  border:none;
+}
+
+button {
+  background:#2563eb;
+  color:white;
+}
+
+.buy{background:#065f46;}
+.wait{background:#78350f;}
+.avoid{background:#7f1d1d;}
+
+.bar{height:20px;border-radius:10px;margin-top:10px;}
+.small{font-size:12px;color:#94a3b8;}
+</style>
+
+</head>
+
+<body>
+
+<h2>📊 投資アプリ Pro++</h2>
+
+<div class="card">
+
+銘柄<input id="name">
+価格<input id="price" type="number">
+
+<button onclick="autoSetting()">🤖 初心者モード</button>
+
+利確<input id="take">
+損切<input id="stop">
+
+<button onclick="runAI()">AI判定</button>
+
+<div id="typeBox"></div>
+<div id="result"></div>
+<div id="reason"></div>
+
+<div id="riskBar" class="bar"></div>
+
+<div id="stats"></div>
+<div id="typeStats"></div>
+<div id="weakness"></div>
+
+<canvas id="chart"></canvas>
+
+<div id="logList"></div>
+
+</div>
+
+<script>
+
+let prices=[];
+let logs = JSON.parse(localStorage.getItem("logs")) || [];
+
+// ✅ タイプ判定
+function detectType(name){
+  name=name.toLowerCase();
+  if(name.includes("ionq")) return "爆発";
+  if(name.includes("信越")||name.includes("nv")) return "成長";
+  if(name.includes("任天堂")) return "安定";
+  return "成長";
+}
+
+// ✅ 初心者モード
+function autoSetting(){
+  let p = Number(document.getElementById("price").value);
+  let name = document.getElementById("name").value;
+  let type = detectType(name);
+
+  let take, stop;
+
+  if(type=="安定"){take=1.2;stop=0.9;}
+  if(type=="成長"){take=1.25;stop=0.88;}
+  if(type=="爆発"){take=1.3;stop=0.85;}
+
+  document.getElementById("take").value = Math.round(p*take);
+  document.getElementById("stop").value = Math.round(p*stop);
+}
+
+// ✅ AI判定
+function runAI(){
+
+  let name = document.getElementById("name").value;
+  let p = Number(document.getElementById("price").value);
+  let take = Number(document.getElementById("take").value);
+  let stop = Number(document.getElementById("stop").value);
+  let type = detectType(name);
+
+  typeBox.innerHTML = "タイプ：" + type;
+
+  let result, reason, cls;
+
+  if(p < 40){
+    result="買い"; reason="割安"; cls="buy";
+  }else if(p < 60){
+    result="様子見"; reason="中立"; cls="wait";
+  }else{
+    result="注意"; reason="高値圏"; cls="avoid";
+  }
+
+  result.innerHTML="<div class='"+cls+"'>"+result+"</div>";
+
+  document.getElementById("result").innerHTML =
+    "<div class='"+cls+"'>"+result+"</div>";
+
+  document.getElementById("reason").innerHTML =
+    "理由："+reason;
+
+  // ✅ 危険度バー
+  let risk=(p-stop)/p;
+  let bar=document.getElementById("riskBar");
+
+  if(risk<0.1) bar.style.background="#22c55e";
+  else if(risk<0.2) bar.style.background="#f59e0b";
+  else bar.style.background="#ef4444";
+
+  // ✅ 勝敗ロジック（簡易）
+  let win = (take > p);
+
+  // ✅ 履歴保存
+  logs.push({name:name, type:type, win:win});
+  localStorage.setItem("logs", JSON.stringify(logs));
+
+  updateStats();
+
+  prices.push(p);
+  drawChart();
+}
+
+// ✅ 全体勝率
+function updateStats(){
+  let winCount = logs.filter(l=>l.win).length;
+  let total = logs.length;
+  let rate = total ? Math.round(winCount/total*100) : 0;
+
+  document.getElementById("stats").innerHTML =
+  "📈 勝率："+rate+"%（"+winCount+"/"+total+"）";
+
+  updateTypeStats();
+  updateWeakness();
+  updateLog();
+}
+
+// ✅ タイプ別勝率
+function updateTypeStats(){
+  let types=["安定","成長","爆発"];
+
+  let text="📊 タイプ別勝率<br>";
+
+  types.forEach(t=>{
+    let list = logs.filter(l=>l.type==t);
+    if(list.length){
+      let win = list.filter(l=>l.win).length;
+      let rate = Math.round(win/list.length*100);
+      text += t+"："+rate+"%<br>";
+    }
+  });
+
+  document.getElementById("typeStats").innerHTML=text;
+}
+
+// ✅ 弱点分析
+function updateWeakness(){
+  let types=["安定","成長","爆発"];
+
+  let worst="";
+  let min=100;
+
+  types.forEach(t=>{
+    let list=logs.filter(l=>l.type==t);
+    if(list.length){
+      let win=list.filter(l=>l.win).length;
+      let rate=Math.round(win/list.length*100);
+
+      if(rate < min){
+        min=rate;
+        worst=t;
+      }
+    }
+  });
+
+  document.getElementById("weakness").innerHTML =
+    "⚠️ 苦手タイプ："+worst;
+}
+
+// ✅ 履歴一覧
+function updateLog(){
+  let html="<div class='small'>履歴：</div>";
+
+  logs.slice(-5).reverse().forEach(l=>{
+    html += l.name+" ("+l.type+") → "+(l.win?"○":"×")+"<br>";
+  });
+
+  document.getElementById("logList").innerHTML=html;
+}
+
+// ✅ グラフ
+let chart;
+
+function drawChart(){
+  let ctx=document.getElementById("chart");
+
+  if(chart) chart.destroy();
+
+  chart=new Chart(ctx,{
+    type:'line',
+    data:{
+      labels:prices.map((_,i)=>i),
+      datasets:[{
+        label:'価格',
+        data:prices,
+        borderColor:'#60a5fa'
+      }]
+    }
+  });
+}
+
+updateStats();
+
+</script>
+
+</body>
+</html>
+<!-- 既存UIの下に追加 -->
+
+<div class="card">
+
+<h3>📈 分析モード（チャート入力）</h3>
+
+<input id="c1" placeholder="過去価格1">
+<input id="c2" placeholder="過去価格2">
+<input id="c3" placeholder="過去価格3">
+<input id="c4" placeholder="過去価格4">
+<input id="c5" placeholder="現在価格">
+
+<button onclick="analyzeTrend()">分析する</button>
+
+<div id="trendResult"></div>
+
+</div>
+
+<script>
+
+// ✅ トレンド分析
+function analyzeTrend(){
+
+  let data = [
+    Number(c1.value),
+    Number(c2.value),
+    Number(c3.value),
+    Number(c4.value),
+    Number(c5.value)
+  ];
+
+  let up = 0;
+  let down = 0;
+
+  for(let i=1;i<data.length;i++){
+    if(data[i] > data[i-1]) up++;
+    if(data[i] < data[i-1]) down++;
+  }
+
+  let trend = "";
+  let advice = "";
+
+  if(up >= 3){
+    trend = "📈 上昇トレンド";
+    advice = "押し目ならOK、追いすぎ注意";
+  }
+  else if(down >= 3){
+    trend = "📉 下降トレンド";
+    advice = "まだ下がる可能性あり";
+  }
+  else{
+    trend = "➡️ 横ばい";
+    advice = "方向感なし";
+  }
+
+  document.getElementById("trendResult").innerHTML =
+    trend + "<br>" + advice;
+}
+
+</script>
